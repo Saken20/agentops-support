@@ -1,0 +1,8 @@
+{% for m in dialog %}
+<div class="msg msg-{{ m.role.value }}{{ ' msg-operator' if m.name == 'operator' else '' }}{{ ' msg-blocked' if m.name == 'blocked' else '' }}">
+  <div class="msg-meta">{{ t.blocked if m.name == 'blocked' else (m.name or m.role.value) }} · {{ m.created_at.strftime('%H:%M:%S') }}</div>
+  <div class="msg-body">{{ m.content }}</div>
+</div>
+{% else %}
+<p class="muted">—</p>
+{% endfor %}

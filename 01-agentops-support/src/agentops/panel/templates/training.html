@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+{% block title %}{{ t.training }}{% endblock %}
+{% block content %}
+<section class="card">
+  <h1>{{ t.training }} <span class="muted">({{ examples|length }})</span></h1>
+  <table class="queue">
+    <thead>
+      <tr><th>{{ t.created }}</th><th>{{ t.kind }}</th><th>{{ t.language }}</th>
+          <th>{{ t.user_message }}</th><th>{{ t.draft }}</th><th>{{ t.answer }}</th><th>{{ t.operator }}</th></tr>
+    </thead>
+    <tbody>
+      {% for ex in examples %}
+      <tr>
+        <td class="nowrap">{{ ex.created_at.strftime('%Y-%m-%d %H:%M') }}</td>
+        <td><span class="badge kind-{{ ex.kind }}">{{ ex.kind }}</span></td>
+        <td>{{ ex.language.value|upper }}</td>
+        <td>{{ ex.user_message|truncate(80) }}</td>
+        <td class="muted">{{ (ex.agent_draft or '—')|truncate(80) }}</td>
+        <td>{{ ex.operator_answer|truncate(80) }}</td>
+        <td>{{ ex.operator }}</td>
+      </tr>
+      {% else %}
+      <tr><td colspan="7" class="muted center">—</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</section>
+{% endblock %}

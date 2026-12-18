@@ -1,0 +1,248 @@
+# AgentOps Support stack. `docker compose up -d` starts api (+ panel, widget), crm-mcp, postgres,
+# redis, jaeger and the telegram bot (idle without TELEGRAM_BOT_TOKEN); the LLM is host Ollama
+# by default. Optional profiles: vllm | ollama. Create .env first: `python scripts/init_env.py`.
+# Only the api (8000) and the Jaeger UI (127.0.0.1:16686) are reachable from the host.
+name: agentops-support
+
+x-app-image: &app-image
+  image: agentops-support:${APP_VERSION:-local}
+  build:
+    context: .
+    dockerfile: Dockerfile
+  restart: unless-stopped
+  env_file:
+    - path: .env
+      required: false
+  extra_hosts:
+    # host Ollama on Linux; Docker Desktop resolves it natively
+    - "host.docker.internal:host-gateway"
+
+# Container-side values; they override .env, whose URLs point at localhost for non-docker runs.
+x-app-env: &app-env
+  APP_ENV: prod
+  LOG_JSON: "true"
+  LLM_PROVIDER: ${DOCKER_LLM_PROVIDER:-openai_compat}
+  LLM_BASE_URL: ${DOCKER_LLM_BASE_URL:-http://host.docker.internal:11434/v1}
+  LLM_MODEL: ${LLM_MODEL:-qwen3:1.7b}
+  DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-agentops}:${POSTGRES_PASSWORD:?run scripts/init_env.py}@postgres:5432/${POSTGRES_DB:-agentops}
+  REDIS_URL: redis://:${REDIS_PASSWORD:?run scripts/init_env.py}@redis:6379/0
+  USE_FAKE_REDIS: "false"
+  CRM_MCP_URL: http://crm-mcp:8001/mcp
+  CRM_MCP_TRANSPORT: http
+  # shared by api and crm-mcp: bearer auth on /mcp and HMAC approvals for dangerous tools
+  MCP_AUTH_TOKEN: ${MCP_AUTH_TOKEN:?run scripts/init_env.py}
+  APPROVAL_SECRET: ${APPROVAL_SECRET:?run scripts/init_env.py}
+  SESSION_SECRET: ${SESSION_SECRET:?run scripts/init_env.py}
+  OPERATOR_ACCOUNTS: ${OPERATOR_ACCOUNTS:?run scripts/init_env.py}
+  OTEL_ENABLED: ${DOCKER_OTEL_ENABLED:-true}
+  OTEL_EXPORTER_OTLP_ENDPOINT: http://jaeger:4317
+  TRAINING_EXAMPLES_PATH: /app/var/training_examples.jsonl
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-agentops}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?run scripts/init_env.py}
+      POSTGRES_DB: ${POSTGRES_DB:-agentops}
+    # small-box tuning: the mock CRM is ~2k rows
+    command: ["postgres", "-c", "shared_buffers=64MB", "-c", "max_connections=50"]
+    # not published: only the app containers on the compose network talk to it
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    mem_limit: 256m
+
+  # One-shot: create tables + load data/crm_seed.json if the CRM is empty.
+  crm-seed:
+    <<: *app-image
+    restart: "no"
+    command: ["python", "scripts/seed_crm.py"]
+    environment:
+      <<: *app-env
+      OTEL_ENABLED: "false"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      disable: true
+    mem_limit: 256m
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes", "--maxmemory", "96mb", "--maxmemory-policy", "allkeys-lru",
+              "--requirepass", "${REDIS_PASSWORD:?run scripts/init_env.py}"]
+    # not published: conversation memory must not be readable from the LAN
+    volumes:
+      - redisdata:/data
+    healthcheck:
+      test: ["CMD-SHELL", "REDISCLI_AUTH=\"$$REDIS_PASSWORD\" redis-cli ping | grep -q PONG"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?run scripts/init_env.py}
+    mem_limit: 128m
+
+  jaeger:
+    image: jaegertracing/all-in-one:1.62.0
+    restart: unless-stopped
+    environment:
+      COLLECTOR_OTLP_ENABLED: "true"
+      SPAN_STORAGE_TYPE: memory
+      MEMORY_MAX_TRACES: "20000"
+    ports:
+      # UI on loopback only; OTLP (4317/4318) stays on the compose network
+      - "127.0.0.1:${JAEGER_UI_PORT:-16686}:16686"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://localhost:14269/ || exit 1"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+    mem_limit: 256m
+
+  crm-mcp:
+    <<: *app-image
+    command: ["python", "-m", "agentops.mcp_server"]
+    environment:
+      <<: *app-env
+      OTEL_SERVICE_NAME: crm-mcp
+      # listens on the compose network (bearer token required), never published to the host
+      MCP_HOST: 0.0.0.0
+      MCP_PORT: "8001"
+      HEALTHCHECK_URL: http://127.0.0.1:8001/health
+    expose:
+      - "8001"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      crm-seed:
+        condition: service_completed_successfully
+      jaeger:
+        # tracing is best-effort: the OTLP exporter retries, so don't block on jaeger health
+        condition: service_started
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8001/health', timeout=4)"]
+      interval: 10s
+      timeout: 5s
+      start_period: 20s
+      retries: 10
+    mem_limit: 384m
+
+  # Agent graph + operator panel (/panel) + web widget (/widget) + REST (/api).
+  api:
+    <<: *app-image
+    command: ["python", "-m", "agentops.api"]
+    environment:
+      <<: *app-env
+      OTEL_SERVICE_NAME: agentops-api
+      API_HOST: 0.0.0.0
+      API_PORT: "8000"
+      PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-http://localhost:8000}
+    ports:
+      - "${API_PORT:-8000}:8000"
+    volumes:
+      - training:/app/var
+    depends_on:
+      crm-mcp:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+      jaeger:
+        condition: service_started
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=4)"]
+      interval: 10s
+      timeout: 5s
+      start_period: 30s
+      retries: 10
+    mem_limit: 768m
+
+  # Default service: without TELEGRAM_BOT_TOKEN it logs "telegram_disabled" and exits 0.
+  telegram-bot:
+    <<: *app-image
+    command: ["python", "-m", "agentops.channels.telegram"]
+    restart: on-failure:3
+    environment:
+      <<: *app-env
+      OTEL_SERVICE_NAME: agentops-telegram
+    volumes:
+      - training:/app/var
+    depends_on:
+      api:
+        condition: service_healthy
+    healthcheck:
+      disable: true
+    mem_limit: 384m
+
+  # --- optional self-hosted LLMs (set DOCKER_LLM_BASE_URL to point the app at them) ---
+
+  # Needs an NVIDIA GPU with ~16 GB VRAM for the fp16 7B model; on small GPUs use an AWQ build
+  # (VLLM_MODEL=Qwen/Qwen2.5-7B-Instruct-AWQ) or stay on Ollama.
+  vllm:
+    image: vllm/vllm-openai:${VLLM_IMAGE_TAG:-v0.6.6}
+    profiles: ["vllm"]
+    restart: unless-stopped
+    command:
+      - --model=${VLLM_MODEL:-Qwen/Qwen2.5-7B-Instruct}
+      - --served-model-name=${VLLM_SERVED_NAME:-Qwen/Qwen2.5-7B-Instruct}
+      - --max-model-len=${VLLM_MAX_MODEL_LEN:-8192}
+      - --gpu-memory-utilization=${VLLM_GPU_MEM_UTIL:-0.90}
+      - --api-key=${VLLM_API_KEY:-local-vllm}
+    environment:
+      HF_TOKEN: ${HF_TOKEN:-}
+    ports:
+      - "${VLLM_PORT:-8002}:8000"
+    volumes:
+      - hf-cache:/root/.cache/huggingface
+    ipc: host
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:8000/health || exit 1"]
+      interval: 30s
+      timeout: 5s
+      start_period: 600s
+      retries: 5
+    mem_limit: ${VLLM_MEM_LIMIT:-6g}
+
+  # Containerised Ollama; models are not pulled automatically:
+  #   docker compose --profile ollama exec ollama ollama pull qwen3:1.7b
+  ollama:
+    image: ollama/ollama:${OLLAMA_IMAGE_TAG:-0.5.4}
+    profiles: ["ollama"]
+    restart: unless-stopped
+    environment:
+      OLLAMA_KEEP_ALIVE: 10m
+      OLLAMA_NUM_PARALLEL: "1"
+    ports:
+      # 11435 on the host so it does not clash with a host Ollama on 11434
+      - "${OLLAMA_PORT:-11435}:11434"
+    volumes:
+      - ollama:/root/.ollama
+    healthcheck:
+      test: ["CMD", "ollama", "list"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+    mem_limit: ${OLLAMA_MEM_LIMIT:-3g}
+
+volumes:
+  pgdata:
+  redisdata:
+  training:
+  hf-cache:
+  ollama:

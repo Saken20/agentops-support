@@ -1,0 +1,12 @@
+{% for esc in items %}
+<tr class="esc-row" data-id="{{ esc.id }}">
+  <td class="nowrap">{{ esc.created_at.strftime('%Y-%m-%d %H:%M') }}</td>
+  <td><span class="badge reason-{{ esc.reason.value }}">{{ esc.reason.value }}</span></td>
+  <td>{{ esc.language.value|upper }}</td>
+  <td><a href="/panel/escalations/{{ esc.id }}">{{ esc.summary|truncate(140) }}</a></td>
+  <td class="muted">{{ (esc.suggested_answer or t.no_draft)|truncate(90) }}</td>
+  <td><span class="badge status-{{ esc.status.value }}">{{ esc.status.value }}</span></td>
+</tr>
+{% else %}
+<tr><td colspan="6" class="muted center">{{ t.empty }}</td></tr>
+{% endfor %}

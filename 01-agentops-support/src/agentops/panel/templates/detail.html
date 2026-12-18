@@ -1,0 +1,79 @@
+{% extends "base.html" %}
+{% block title %}{{ esc.id }}{% endblock %}
+{% block content %}
+<p><a href="/panel/">&larr; {{ t.back }}</a></p>
+{% if ok %}<div class="flash ok">{{ t.done }}: {{ ok }}</div>{% endif %}
+{% if error %}<div class="flash error">{{ error }}</div>{% endif %}
+
+<div class="grid">
+  <section class="card">
+    <h1>{{ esc.id }} <span class="badge status-{{ esc.status.value }}">{{ esc.status.value }}</span></h1>
+    <dl class="meta">
+      <dt>{{ t.reason }}</dt><dd><span class="badge reason-{{ esc.reason.value }}">{{ esc.reason.value }}</span></dd>
+      <dt>{{ t.conversation }}</dt><dd><code>{{ esc.conversation_id }}</code> ({{ esc.channel.value }})</dd>
+      <dt>{{ t.participant }}</dt><dd>{{ esc.participant_id or t.anonymous }}</dd>
+      <dt>{{ t.language }}</dt><dd>{{ esc.language.value|upper }}</dd>
+      <dt>{{ t.intent }}</dt><dd>{{ esc.intent.value if esc.intent else '—' }}</dd>
+      <dt>{{ t.confidence }}</dt><dd>{{ '%.2f'|format(esc.confidence) if esc.confidence is not none else '—' }}</dd>
+      {% if handled_by %}<dt>{{ t.operator }}</dt><dd>{{ handled_by }}</dd>{% endif %}
+      {% if esc.trace_id %}<dt>{{ t.trace }}</dt><dd><code>{{ esc.trace_id }}</code></dd>{% endif %}
+    </dl>
+    <h2>{{ t.summary }}</h2>
+    <p class="summary">{{ esc.summary }}</p>
+    {% if memory_summary %}<p class="muted">{{ memory_summary }}</p>{% endif %}
+    <h2>{{ t.user_message }}</h2>
+    <blockquote>{{ esc.user_message or '—' }}</blockquote>
+
+    {% if esc.pending_tool_calls %}
+    <h2>{{ t.pending_tools }}</h2>
+    <p class="muted">{{ t.approve_hint }}</p>
+    <ul class="tools">
+      {% for call in esc.pending_tool_calls %}
+      <li><code>{{ call.name }}</code> <span class="badge danger">dangerous</span>
+        <pre>{{ call.args|tojson(indent=2) }}</pre></li>
+      {% endfor %}
+    </ul>
+    {% endif %}
+  </section>
+
+  <section class="card">
+    <h2>{{ t.dialog }}</h2>
+    <div id="dialog" class="dialog"
+         {% if esc.status.value == 'taken_over' %}
+         hx-get="/panel/partials/escalations/{{ esc.id }}/dialog" hx-trigger="every 3s" hx-swap="innerHTML"
+         {% endif %}>
+      {% include "_dialog.html" %}
+    </div>
+  </section>
+</div>
+
+{% set open = esc.status.value in ('pending', 'taken_over') %}
+<section class="card actions">
+  <h2>{{ t.draft }}</h2>
+  <form method="post" action="/panel/escalations/{{ esc.id }}/edit" class="stack">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <textarea name="text" rows="5" {{ '' if open else 'disabled' }}>{{ esc.suggested_answer or '' }}</textarea>
+    <div class="row">
+      <button type="submit" class="btn" {{ '' if open else 'disabled' }}>{{ t.edit_send }}</button>
+      <button type="submit" class="btn primary" formaction="/panel/escalations/{{ esc.id }}/approve"
+              {{ '' if open and (esc.suggested_answer or esc.pending_tool_calls) else 'disabled' }}>{{ t.approve }}</button>
+      <button type="submit" class="btn" formaction="/panel/escalations/{{ esc.id }}/reject"
+              {{ '' if open else 'disabled' }}>{{ t.reject }}</button>
+      <button type="submit" class="btn" formaction="/panel/escalations/{{ esc.id }}/take_over"
+              {{ '' if esc.status.value == 'pending' else 'disabled' }}>{{ t.take_over }}</button>
+      <button type="submit" class="btn ghost" formaction="/panel/escalations/{{ esc.id }}/close"
+              {{ '' if esc.status.value != 'closed' else 'disabled' }}>{{ t.close }}</button>
+    </div>
+  </form>
+
+  {% if esc.status.value == 'taken_over' %}
+  <h2>{{ t.reply }}</h2>
+  <p class="muted">{{ t.handoff_hint }}</p>
+  <form method="post" action="/panel/escalations/{{ esc.id }}/reply" class="stack">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <textarea name="text" rows="3" required></textarea>
+    <div class="row"><button type="submit" class="btn primary">{{ t.reply }}</button></div>
+  </form>
+  {% endif %}
+</section>
+{% endblock %}

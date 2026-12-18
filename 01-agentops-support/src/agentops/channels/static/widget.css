@@ -1,0 +1,26 @@
+.ao-demo { font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; background: #f6f7f9; color: #1d2330; margin: 0; }
+.ao-demo main { max-width: 720px; margin: 0 auto; padding: 24px 16px; }
+.ao-demo h1 { font-size: 22px; }
+.ao-demo .hint { color: #6b7280; line-height: 1.5; }
+.ao-demo .picker { display: block; margin: 12px 0; }
+
+.ao-chat { display: flex; flex-direction: column; height: 560px; background: #fff; border: 1px solid #e5e7eb; border-radius: 12px; overflow: hidden; font-size: 14px; }
+.ao-header { display: flex; align-items: center; gap: 10px; padding: 10px 14px; background: #111827; color: #f9fafb; }
+.ao-title { font-weight: 600; flex: 1; }
+.ao-header button { font: inherit; background: transparent; color: #d1d5db; border: 1px solid #374151; border-radius: 6px; padding: 2px 8px; cursor: pointer; }
+.ao-header .ao-lang.active { background: #2563eb; border-color: #2563eb; color: #fff; }
+.ao-langs { display: flex; gap: 4px; }
+.ao-log { flex: 1; overflow-y: auto; padding: 14px; display: flex; flex-direction: column; gap: 8px; }
+.ao-msg { max-width: 85%; padding: 8px 12px; border-radius: 12px; line-height: 1.4; white-space: pre-wrap; }
+.ao-user { align-self: flex-end; background: #2563eb; color: #fff; }
+.ao-bot { align-self: flex-start; background: #f3f4f6; }
+.ao-operator { align-self: flex-start; background: #ecfdf5; border: 1px solid #a7f3d0; }
+.ao-typing { align-self: flex-start; color: #6b7280; font-style: italic; }
+.ao-error { align-self: center; color: #b91c1c; }
+.ao-meta { font-size: 11px; color: #047857; margin-bottom: 2px; }
+.ao-sources { margin-top: 6px; font-size: 12px; color: #6b7280; }
+.ao-badge { margin-top: 6px; display: inline-block; font-size: 12px; padding: 1px 8px; border-radius: 999px; background: #fef3c7; color: #b45309; }
+.ao-form { display: flex; border-top: 1px solid #e5e7eb; }
+.ao-input { flex: 1; border: 0; padding: 12px 14px; font: inherit; outline: none; }
+.ao-send { border: 0; background: #2563eb; color: #fff; padding: 0 18px; font: inherit; cursor: pointer; }
+.ao-send[disabled] { opacity: .5; }

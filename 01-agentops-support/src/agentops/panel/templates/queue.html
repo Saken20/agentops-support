@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+{% block title %}{{ t.queue }}{% endblock %}
+{% block content %}
+<section class="card">
+  <div class="row between">
+    <h1>{{ t.queue }}</h1>
+    <div class="filters">
+      {% for s in statuses %}
+        <a href="/panel/?status={{ s }}" class="chip {{ 'active' if s == status else '' }}">
+          {{ t.all if s == 'all' else s }}
+        </a>
+      {% endfor %}
+    </div>
+  </div>
+  <p class="muted">
+    {% for st, n in counts.items() %}<span class="badge status-{{ st.value }}">{{ st.value }}: {{ n }}</span> {% endfor %}
+  </p>
+  <table class="queue">
+    <thead>
+      <tr>
+        <th>{{ t.created }}</th><th>{{ t.reason }}</th><th>{{ t.language }}</th>
+        <th>{{ t.summary }}</th><th>{{ t.draft }}</th><th>{{ t.status }}</th>
+      </tr>
+    </thead>
+    <tbody id="queue-rows"
+           hx-get="/panel/partials/queue?status={{ status }}"
+           hx-trigger="every 5s"
+           hx-swap="innerHTML">
+      {% include "_queue_rows.html" %}
+    </tbody>
+  </table>
+</section>
+{% endblock %}

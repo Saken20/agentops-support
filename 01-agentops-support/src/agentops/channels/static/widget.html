@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>AgentOps support widget · demo</title>
+  <link rel="stylesheet" href="/static/widget.css">
+</head>
+<body class="ao-demo">
+  <main>
+    <h1>AgentOps support · demo</h1>
+    <p class="hint">
+      Synthetic data only. Pick who is "logged in" (the channel attaches the CRM participant id),
+      then ask e.g. <i>«Резидент мәртебесін қалай алуға болады?»</i>,
+      <i>«Какой статус моей заявки?»</i>, <i>«I want to talk to a human»</i>.
+      Operator replies from <a href="/panel/" target="_blank">/panel</a> appear here.
+    </p>
+    <label class="picker">Participant:
+      <select id="participant">
+        <option value="">anonymous</option>
+        <option value="PRT-00001">PRT-00001</option>
+        <option value="PRT-00002">PRT-00002</option>
+        <option value="PRT-00003">PRT-00003</option>
+        <option value="PRT-00004">PRT-00004</option>
+        <option value="PRT-00005">PRT-00005</option>
+      </select>
+    </label>
+    <div id="agentops-chat"></div>
+  </main>
+  <script src="/static/widget.js" data-api=""></script>
+  <script>
+    (function () {
+      var sel = document.getElementById("participant");
+      sel.value = window.AgentOpsChat.state.participant;
+      sel.onchange = function () { window.AgentOpsChat.setParticipant(sel.value); };
+    })();
+  </script>
+</body>
+</html>

@@ -1,0 +1,107 @@
+name: agentops-support
+
+on:
+  push:
+    paths:
+      - "01-agentops-support/**"
+      - ".github/workflows/agentops-support.yml"
+  pull_request:
+    paths:
+      - "01-agentops-support/**"
+      - ".github/workflows/agentops-support.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: agentops-support-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    working-directory: 01-agentops-support
+
+# Everything runs offline: fake LLM, SQLite, in-memory MCP, fakeredis, no OTel exporter.
+env:
+  APP_ENV: test
+  LLM_PROVIDER: fake
+  DATABASE_URL: sqlite+aiosqlite:///./ci.db
+  USE_FAKE_REDIS: "true"
+  CRM_MCP_TRANSPORT: memory
+  OTEL_ENABLED: "false"
+  PIP_DISABLE_PIP_VERSION_CHECK: "1"
+
+jobs:
+  quality:
+    name: lint / types / tests (py${{ matrix.python-version }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.11", "3.12"]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+          cache: pip
+          cache-dependency-path: 01-agentops-support/pyproject.toml
+
+      - name: Install
+        run: python -m pip install -e ".[dev]"
+
+      - name: Ruff lint
+        run: python -m ruff check . --output-format=github
+
+      - name: Ruff format
+        run: python -m ruff format --check .
+
+      - name: Mypy
+        run: python -m mypy
+
+      - name: Pytest + coverage
+        run: python -m pytest --cov-report=xml --cov-fail-under=60
+
+      - name: Upload coverage report
+        if: always() && matrix.python-version == '3.11'
+        uses: actions/upload-artifact@v4
+        with:
+          name: agentops-support-coverage
+          path: 01-agentops-support/coverage.xml
+          if-no-files-found: ignore
+
+  evals-smoke:
+    name: evals smoke (fake LLM)
+    needs: quality
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: 01-agentops-support/pyproject.toml
+
+      - name: Install
+        run: python -m pip install -e ".[dev]"
+
+      - name: Synthetic data is reproducible
+        run: python data/generate.py --check
+
+      - name: Run evals (fake LLM, 30 dialogs)
+        run: python -m evals.run --llm fake --limit 30 --quiet --out evals/ci_fake.md
+
+      - name: Upload eval results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: agentops-support-evals-fake
+          path: |
+            01-agentops-support/evals/ci_fake.md
+            01-agentops-support/evals/ci_fake.json
+          if-no-files-found: warn

@@ -1,0 +1,7 @@
+agentops.db
+data/training_examples.jsonl
+evals/.cache/
+.cache/
+.env
+evals/ci_fake.md
+evals/ci_fake.json

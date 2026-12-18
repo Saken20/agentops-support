@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="{{ ui_lang }}">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}{{ t.title }}{% endblock %} · AgentOps</title>
+  <link rel="stylesheet" href="/panel/static/panel.css">
+  <!-- HTMX is progressive enhancement: every form also works as a plain POST + redirect -->
+  <script src="https://unpkg.com/htmx.org@2.0.4" defer></script>
+</head>
+<body hx-boost="true">
+  <header class="topbar">
+    <a class="brand" href="/panel/">AgentOps · {{ t.title }}</a>
+    <nav>
+      <a href="/panel/">{{ t.queue }}</a>
+      <a href="/panel/training">{{ t.training }}</a>
+    </nav>
+    <div class="langs">
+      {% for code in languages %}
+        <a href="?ui={{ code }}" class="{{ 'active' if code == ui_lang else '' }}">{{ code|upper }}</a>
+      {% endfor %}
+    </div>
+    <span class="who">{{ t.operator }}: <b>{{ operator }}</b></span>
+  </header>
+  <main>
+    {% block content %}{% endblock %}
+  </main>
+</body>
+</html>
